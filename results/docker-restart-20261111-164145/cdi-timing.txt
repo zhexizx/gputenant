@@ -1,0 +1,11 @@
+# 节点上的 CDI 文件（/var/run 是 tmpfs，容器重启后清空）
+tmpfs on /run type tmpfs (rw,nosuid,nodev,noexec,relatime,mode=755)
+2026-11-11 05:40:48.532904188 +0000 /var/run/cdi/nvidia.yaml
+2026-11-11 05:40:48.532904188 +0000 /var/run/cdi/nvml-mock-nri.yaml
+
+# nvml-mock、HAMi 容器的启动时间（tenant-a）
+nvml-mock-x2q5c/nvml-mock-nri started=2026-11-11T05:40:49Z restarts=1
+hami-device-plugin-rr7r6/device-plugin started=2026-11-11T05:40:57Z restarts=2
+hami-device-plugin-rr7r6/vgpu-monitor started=2026-11-11T05:40:57Z restarts=2
+hami-scheduler-cccd69798-rxm74/kube-scheduler started=2026-11-11T05:40:46Z restarts=1
+hami-scheduler-cccd69798-rxm74/vgpu-scheduler-extender started=2026-11-11T05:40:58Z restarts=2

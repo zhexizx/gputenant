@@ -1,0 +1,13 @@
+# Docker Desktop 重启后 tenant-*-worker 为 Exited (255)，restart=no；16:40 手动 docker start 后的事件
+Events:
+  Type     Reason          Age                From     Message
+  ----     ------          ----               ----     -------
+  Normal   SandboxChanged  60s (x2 over 82s)  kubelet  Pod sandbox changed, it will be killed and re-created.
+  Normal   Pulled          59s                kubelet  spec.containers{kube-scheduler}: Container image "registry.k8s.io/kube-scheduler:v1.36.4" already present on machine and can be accessed by the pod
+  Normal   Created         59s                kubelet  spec.containers{kube-scheduler}: Container created
+  Normal   Started         59s                kubelet  spec.containers{kube-scheduler}: Container started
+  Warning  Failed          59s                kubelet  spec.containers{vgpu-scheduler-extender}: Error: failed to create containerd task: failed to create shim task: OCI runtime create failed: could not apply required modification to OCI specification: error modifying OCI spec: failed to inject CDI devices: unresolvable CDI devices nvidia.com/gpu=all
+  Warning  BackOff         52s (x3 over 58s)  kubelet  spec.containers{vgpu-scheduler-extender}: Back-off restarting failed container vgpu-scheduler-extender in pod hami-scheduler-cccd69798-rxm74_kube-system(8467d3e2-b3cf-49b9-86e0-c0b6d7efa3e3)
+  Normal   Pulled          47s (x2 over 59s)  kubelet  spec.containers{vgpu-scheduler-extender}: Container image "docker.io/hami:local" already present on machine and can be accessed by the pod
+  Normal   Created         47s (x2 over 59s)  kubelet  spec.containers{vgpu-scheduler-extender}: Container created
+  Normal   Started         47s                kubelet  spec.containers{vgpu-scheduler-extender}: Container started

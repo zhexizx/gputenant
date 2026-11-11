@@ -123,6 +123,16 @@
   - `status` 只检查各步骤的资源在不在，发现不了“新 Pod 起不来”。`gputenant verify` 会真的创建一个 GPU Pod，按道理能发现这类问题（这次已先修好，没有用 verify 实测），机器睡眠后先跑一次。
   - 本地实验环境里，“按时间刷新”的组件都可能被睡眠拖过期，排查时先对比进程运行时长和墙上时间。
 
+## 16. Docker Desktop 重启后工作节点没有起来，HAMi 先失败几次
+
+- **现象：** 2026-11-11 启动 Docker Desktop 后，管理集群和 `tenant-*-api-proxy` 都在运行，`tenant-a-worker`、`tenant-b-worker` 是 `Exited (255)`。`docker start` 两个节点后，`gputenant status` 先停在 12/14（tenant-a 的 `kube-proxy`、`monitoring` pending，之后是 `hami`、`monitoring`），HAMi 的容器报 `failed to inject CDI devices: unresolvable CDI devices nvidia.com/gpu=all` 并重启了 2 次（`results/docker-restart-20261111-164145/hami-cdi-events.txt`）。
+- **定位：**
+  - 两个节点的重启策略是 `no`：`worker-node` 这一步 `docker run` 时没有加 `--restart`（`internal/tenant/steps_worker.go`）。kind 自己建的节点带重启策略，所以管理集群会自己起来。
+  - 节点的 `/run` 是 tmpfs，容器重启后清空。`/var/run/cdi/nvidia.yaml` 是 nvml-mock 启动时写的，时间是 05:40:48 UTC；HAMi 的容器在这之前启动失败，05:40:57 之后才成功（`cdi-timing.txt`）。
+- **根因：** 两件事。节点容器没有重启策略；节点重启后 CDI 描述文件要等 nvml-mock 重新写，HAMi 的容器先启动就找不到 `nvidia.com/gpu=all`，被 kubelet 退避重试。
+- **修复：** `docker start tenant-a-worker tenant-b-worker`，约 1 分钟后两个租户都 14/14，`gputenant verify` 都通过（`status-poll.txt`、`verify-*.txt`）。HAMi 靠 kubelet 重试自己恢复。代码没有改；以后可以给 `worker-node` 加 `--restart unless-stopped`，改了要重新从零验证。
+- **教训：** “容器都在”要按名字逐个核对，`docker ps` 有输出不代表节点在。依赖 tmpfs 上文件的组件，节点重启后会有启动顺序问题，先看事件、等重试，不要急着重建。
+
 ## 预防措施
 
 | 问题 | 检查 | 位置 |
@@ -138,4 +148,4 @@
 | 默认防护缺失 | 每个租户默认部署准入策略和告警；验证环境和 TC-09 都会检查 | `05-tenant-guardrails.sh`、`04-verify-env.sh`、`tests/tc-09.sh` |
 | 手工改动掩盖问题 | 一条命令删除、重建、跑全部测试 | `scripts/verify-from-scratch.sh` |
 
-Docker Desktop 重启、升级或机器睡眠后，先运行 `scripts/00-preflight.sh`，再对每个租户运行 `gputenant verify`（第 15 条）。
+Docker Desktop 重启、升级或机器睡眠后，先运行 `scripts/00-preflight.sh`；`docker ps -a` 里 `tenant-*-worker` 是 Exited 的就 `docker start`（第 16 条）；再对每个租户运行 `gputenant verify`（第 15 条）。

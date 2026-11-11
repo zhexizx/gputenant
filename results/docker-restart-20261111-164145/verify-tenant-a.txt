@@ -1,0 +1,22 @@
+[16:41:46]   triggered Kamaji reconcile, waiting 30s
+[16:42:16]   restarted lab-kube-proxy, waiting 20s
+[16:42:36]   ok: kube-proxy stable after restart
+[16:42:36] ok   kube-proxy stable after reconcile and restart
+[16:42:36] ok   ClusterIP rules present
+[16:42:36] ok   no Kamaji-managed kube-proxy
+[16:42:36] ok   API reachable
+[16:42:36] ok   node Ready
+[16:42:36]   nvidia.com/gpu=10 (a100×1)
+[16:42:36] ok   nvidia.com/gpu allocatable
+[16:42:36] ok   tunnel (apiserver → konnectivity → kubelet)
+[16:42:36] ok   hami-scheduler Ready
+[16:42:36] ok   HAMi uses local images
+[16:42:42]   ok: verify Pod Running
+[16:42:42] ok   gpumem Pod scheduled by hami-scheduler and Running
+[16:42:42] ok   admission policy denies GPU Pods that skip the webhook
+[16:42:42] ok   alert rules loaded
+[16:42:43]   ok: tunnel probe, hami-scheduler and agent signals healthy
+[16:42:43] ok   alert signals healthy
+[16:42:43]   ok: no state alert firing
+[16:42:43] ok   no state alert firing
+tenant tenant-a verified in 58s

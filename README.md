@@ -7,7 +7,7 @@
 基于 Kamaji 托管控制面和 HAMi GPU 虚拟化的多租户 GPU Kubernetes 平台，跑在单机 kind 上。**GPU 由 nvml-mock 模拟**，没有在真实 GPU 上验证过（见[局限](#局限)）。
 
 - 每个租户有独立的 Kamaji 控制面和独立的工作节点（`kindest/node` 容器）。
-- HAMi 按显存和算力切分 GPU：同一租户内的多个 Pod 可以共享一张卡，不能跨租户共享。
+- 两层隔离：租户之间由 Kamaji 硬隔离，GPU 不跨租户共享；租户内部用 HAMi 按显存和算力切卡，多个用户（命名空间）按各自的配额共享同一张卡。
 - `gputenant` 用 14 个可重跑的步骤开通一个租户，提供 CLI、REST API、`/metrics` 和 Grafana 看板。
 - 核心实验：Konnectivity 隧道断开或 HAMi webhook 挂掉时，GPU Pod 会被静默放行、绕过 HAMi 核算。现在每个租户默认部署 ValidatingAdmissionPolicy，把这种情况改为明确拒绝，并用 Prometheus 告警发现故障。
 
@@ -23,6 +23,7 @@
 | 方案 A（webhook `failurePolicy=Fail`）的代价 | 隧道断开期间租户里所有新 Pod 都被拒绝，包括不申请 GPU 的 | 同上 |
 | 方案 B（ValidatingAdmissionPolicy，已默认部署） | 只拒绝 GPU Pod，报错 `GPU Pod must use hami-scheduler`；普通 Pod 照常创建 | 同上，TC-09 |
 | 告警 | 计划里的 `KonnectivityAgentUnavailable` 在隧道断开 351 秒里没有触发；新增的 `ApiserverToNodePathDown` 86 秒、`KonnectivityAgentDisconnected` 136 秒 firing | 同上 |
+| 租户内按配额共享 | tenant-a 的一张 A100（40960 MiB）上，两个命名空间各配 20000 MiB、50% 算力：两边的 Pod 分到同一张卡；team-a 再要 6000 MiB 时卡上放得下，仍被 HAMi webhook 以 `exceeding resource quota` 拒绝，team-b 不受影响。去掉 team-a 的配额后，同一个 Pod 被放行并调度到这张卡上 | TC-10、`results/20261111-164346/`、`results/tc10-mutation-20261111-164923/` |
 | 开通步骤 | 14 个 Step，每步 `Check`/`Apply`/`Delete`，中途 kill 后重跑能接着做完 | `internal/tenant/plan.go`、`results/cli-20261108-165831/` |
 | 开通耗时 | 3 次从零开通 t4×2 租户的中位数 214.5 秒（214.3、214.5、221.7） | `results/measure-x-20261109-140325/` |
 
@@ -51,8 +52,8 @@
 
 ```bash
 ./scripts/up.sh                  # 管理集群、镜像，再用 CLI 开通 tenant-a（a100×1）和 tenant-b（t4×2）
-./tests/run-all.sh               # TC-00~09
-./scripts/e2e.sh                 # CLI 开通（已完成的步骤跳过）→ gputenant verify → TC-00~09
+./tests/run-all.sh               # TC-00~10
+./scripts/e2e.sh                 # CLI 开通（已完成的步骤跳过）→ gputenant verify → TC-00~10
 ./experiments/run.sh             # 降级实验：基线 → 方案 A → 方案 B → webhook 故障 → 告警
 ./experiments/restore.sh         # 实验被强行中断后恢复
 ./scripts/verify-from-scratch.sh # 删除、从零重建、跑全部测试
@@ -105,10 +106,11 @@ WSL + Docker Desktop 上，本机访问不到宿主机网络里的端口，所�
 | TC-06~07 | 算力超分、显存超分被拒绝 |
 | TC-08 | 租户隔离（需要两个租户） |
 | TC-09 | 默认防护：准入策略和告警已部署，准入策略真的生效 |
+| TC-10 | 租户内两个命名空间按 HAMi 配额共享一张卡；超配额被拒，另一个命名空间不受影响 |
 | Go 单元测试 | 步骤编排、状态判断、HAMi 注解解析、API（202/409/404、重启后不误报、panic 不锁死租户）、指标 |
 
 - **PR CI**（`.github/workflows/ci.yml`）：gofmt、go vet、`go test -race`、构建、shellcheck。
-- **e2e**（`e2e.yml`，合入 `main`、每周定时或手动触发）：在 GitHub Actions 上从 GHCR 拉镜像，建管理集群，开通 tenant-a，跑 `verify`、TC-00~07 和 TC-09，约 9 分钟。TC-08 需要两个租户，受 runner 资源限制只在本地跑。
+- **e2e**（`e2e.yml`，合入 `main`、每周定时或手动触发）：在 GitHub Actions 上从 GHCR 拉镜像，建管理集群，开通 tenant-a，跑 `verify`、TC-00~07、TC-09 和 TC-10，约 9 分钟（TC-10 是 2026-11-11 加入的，还没在 GitHub 上跑过）。TC-08 需要两个租户，受 runner 资源限制只在本地跑。
 - **发布**（`release.yml`，打 `v*` tag 时）：`gputenant` 镜像，以及按固定 commit 构建的 `hami`、`nvml-mock` 镜像，供 CI 拉取。
 
 ## 验证记录
@@ -119,6 +121,7 @@ WSL + Docker Desktop 上，本机访问不到宿主机网络里的端口，所�
 | TC-00~09 | 用 CLI 从零重建后全部通过 | `results/20261108-172558/` |
 | 降级实验 | 隧道断开、webhook 挂掉、方案 A/B 都完成；加入默认防护后重跑，结论一致；2026-11-09 第三次重跑，探针结果和告警耗时都和前两轮一致 | `results/day4-5-20261103-113034/`、`results/webhook-down-20261103-115651/`、`results/day4-5-20261109-162805/`、`results/day4-5-20261109-165724/` |
 | 默认防护 | 准入策略和 4 条告警，告警都真实触发过 | `scripts/05-tenant-guardrails.sh`、TC-09 |
+| TC-10 | 通过；变异测试（去掉 team-a 的配额）后失败 2 项；确认原生 ResourceQuota 不统计 `limits.nvidia.com/*` | `results/20261111-164346/`、`results/tc10-mutation-20261111-164923/`、`results/tc10-quota-source-20261111-164648/` |
 | `create`、`delete` | kill 后重跑能接着做完，半成品租户能删干净 | `results/cli-20261108-165831/` |
 | `status`、`verify` | `status` 在告警 firing 时判为 degraded；`verify` 在 hami-scheduler 停掉时报失败，恢复后通过 | `results/cli-status-verify-20261108-204408/` |
 | 本地 e2e、PR CI | 通过 | `results/e2e-20261108-210436/`、PR #8 |
@@ -145,6 +148,12 @@ WSL + Docker Desktop 上，本机访问不到宿主机网络里的端口，所�
 - `verify` 是冒烟测试：环境检查，加上一个申请 `gpumem` 的 Pod 必须由 `hami-scheduler` 调度并运行，以及用 dry-run 确认跳过 webhook 的 GPU Pod 被准入策略拒绝。完整的测试交给 e2e。
 - API 代理端口从 16443 开始，自动找第一个没被占用的。Kubernetes 操作用 `client-go`；Docker 和 Helm 调用命令行，封装在接口后面。
 
+**租户内配额**
+
+- 租户之间靠 Kamaji 硬隔离（独立控制面、独立节点），适合互不信任的团队；租户内部的用户互相信任，用命名空间区分，由 HAMi 切卡、用 ResourceQuota 限制每个用户的显存和算力总量，避免一个用户占满整张卡。
+- 配额写成 `limits.nvidia.com/gpumem`、`limits.nvidia.com/gpucores`：固定版本的 HAMi 只认 `limits.` 开头的设备资源（`pkg/device/quota.go`），在 webhook 准入和调度过滤两处检查。TC-10 里超配额的 Pod 是在 webhook 被拒的。
+- 原生 ResourceQuota 控制器不统计这两项：Pod 运行后 `status.used` 仍是空的（`kubectl get quota` 显示的 `0/20k` 是 kubectl 补的 0）。所以配额完全由 HAMi 执行，和 HAMi 核算一样依赖 webhook；webhook 不可用时由默认准入策略拒绝 GPU Pod（TC-09）。
+
 **API 和看板**
 
 - `POST`/`DELETE` 返回 `202` 和任务 ID，同一租户同时只能有一个任务。只运行一个实例，任务放在内存里；重启后旧任务消失，租户状态只看 `Check`，不会因为重启前“任务成功”就报成功。
@@ -155,7 +164,8 @@ WSL + Docker Desktop 上，本机访问不到宿主机网络里的端口，所�
 ## 局限
 
 - **nvml-mock 只覆盖调度和核算这一层。** HAMi 的 device-plugin、调度器和 webhook 都是真实运行的，所以分配、共享、超分拒绝和故障行为都是真实结果。容器内的运行时限制（HAMi-core 拦截 CUDA 调用，限制显存和算力）没有验证：驱动是假的，测试 Pod 里还设了 `CUDA_DISABLE_CONTROL=true`。没在真实 GPU 上验证之前，不能说运行时隔离有效。
-- 同一张卡只能被同一租户内的 Pod 共享，不能跨租户共享。
+- GPU 不跨租户共享（设计如此）。租户内的配额只在 HAMi 层生效，原生 ResourceQuota 不统计；只测了显存配额被超出的情况，算力配额被超出没有单独测。
+- Docker Desktop 重启后，租户的工作节点容器不会自动启动，要手动 `docker start`；之后 HAMi 会因为 CDI 文件还没生成失败几次，约 1 分钟内自己恢复（`docs/troubleshooting.md` 第 16 条）。
 - 把 `kindest/node` 容器接入为工作节点只是实验做法，不是生产方案。
 - API 没有鉴权，只适合本机使用。
 - 本地机器睡眠超过约 12 小时后，Calico 的 CNI token 可能过期，新 Pod 起不来，`status` 发现不了（`verify` 会建 Pod，应该能发现，没有实测）；重启 calico-node 即可（`docs/troubleshooting.md` 第 15 条）。
@@ -165,5 +175,5 @@ WSL + Docker Desktop 上，本机访问不到宿主机网络里的端口，所�
 ## 文档
 
 - `docs/failure-report.md`：降级实验报告（隧道断开、webhook 故障、方案 A/B、告警）。
-- `docs/troubleshooting.md`：搭建和实验中遇到的 15 个问题、根因和预防措施。
+- `docs/troubleshooting.md`：搭建和实验中遇到的 16 个问题、根因和预防措施。
 - `docs/work-summary-*.md`：按日期的工作记录。

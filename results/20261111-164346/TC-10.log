@@ -1,0 +1,46 @@
+# TC-10: 租户内多用户按配额共享 GPU
+# 开始: 2026-11-11T16:43:47+11:00
+
+$ tk tenant-a delete pod gpu-share-1 gpu-share-2 gpu-share-3 gpu-share-4 gpu-mem-big --ignore-not-found --wait=true
+namespace/tc10-team-a created
+resourcequota/gpu created
+namespace/tc10-team-b created
+resourcequota/gpu created
+
+$ tk tenant-a get resourcequota -A
+NAMESPACE     NAME   REQUEST   LIMIT                                                               AGE
+tc10-team-a   gpu              limits.nvidia.com/gpucores: 0/50, limits.nvidia.com/gpumem: 0/20k   1s
+tc10-team-b   gpu              limits.nvidia.com/gpucores: 0/50, limits.nvidia.com/gpumem: 0/20k   1s
+pod/a1 created
+pod/a1 condition met
+CHECK PASS: tc10-team-a/a1（15000 MiB）在配额内：Running
+pod/b1 created
+pod/b1 condition met
+CHECK PASS: tc10-team-b/b1（15000 MiB）在配额内：Running
+pod/b2 created
+pod/b2 condition met
+CHECK PASS: tc10-team-b/b2（4000 MiB）在配额内：Running
+a1 -> GPU-12345678-1234-1234-1234-123456780000，b1 -> GPU-12345678-1234-1234-1234-123456780000
+CHECK PASS: 分配到了 GPU UUID
+CHECK PASS: 两个用户的 Pod 共享同一张卡 (= GPU-12345678-1234-1234-1234-123456780000)
+
+$ kubectl apply（tc10-team-a/a2，6000 MiB，超过 tc10-team-a 的配额）
+rc=1 Error from server (Forbidden): error when creating "STDIN": admission webhook "vgpu.hami.io" denied the request: exceeding resource quota for device NVIDIA
+CHECK PASS: 超配额的 Pod 在准入时被拒绝，原因是配额
+
+$ tk tenant-a -n tc10-team-b get pods -o wide
+NAME   READY   STATUS    RESTARTS   AGE   IP               NODE              NOMINATED NODE   READINESS GATES
+b1     1/1     Running   0          6s    10.244.175.229   tenant-a-worker   <none>           <none>
+b2     1/1     Running   0          3s    10.244.175.230   tenant-a-worker   <none>           <none>
+CHECK PASS: 另一个用户不受影响：tc10-team-b/b2 仍 Running (= Running)
+
+$ HAMi 记录的配额用量
+{"limit":"0","namespace":"default","quota_name":"nvidia.com/gpucores","zone":"vGPU"} 0
+{"limit":"0","namespace":"default","quota_name":"nvidia.com/gpumem","zone":"vGPU"} 0
+{"limit":"20000","namespace":"tc10-team-a","quota_name":"nvidia.com/gpumem","zone":"vGPU"} 15000
+{"limit":"20000","namespace":"tc10-team-b","quota_name":"nvidia.com/gpumem","zone":"vGPU"} 0
+{"limit":"50","namespace":"tc10-team-a","quota_name":"nvidia.com/gpucores","zone":"vGPU"} 20
+{"limit":"50","namespace":"tc10-team-b","quota_name":"nvidia.com/gpucores","zone":"vGPU"} 0
+
+# 结束: 2026-11-11T16:44:49+11:00
+RESULT TC-10 PASS (7 checks, 0 failed)

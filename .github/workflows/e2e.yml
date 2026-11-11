@@ -64,7 +64,7 @@ jobs:
         run: ./scripts/01-management.sh
 
       - name: e2e (create, verify, status, TC)
-        run: E2E_TENANTS=tenant-a ./scripts/e2e.sh 00 01 02 03 04 05 06 07 09
+        run: E2E_TENANTS=tenant-a ./scripts/e2e.sh 00 01 02 03 04 05 06 07 09 10
 
       - name: status (always)
         if: always()

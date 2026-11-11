@@ -1,0 +1,33 @@
+# 2026-11-11T16:46:48+11:00 原生 ResourceQuota 是否统计 limits.nvidia.com/gpumem；HAMi 配额指标的延迟（tenant-a）
+namespace/q-a created
+resourcequota/gpu created
+namespace/q-b created
+resourcequota/gpu created
+$ 建 Pod 前的 ResourceQuota status
+q-a used=
+q-b used=
+pod/a1 created
+pod/b1 created
+pod/a1 condition met
+pod/b1 condition met
+16:47:04
+$ a1、b1 Running 后的 ResourceQuota status（原生配额控制器记录的用量）
+q-a used=
+q-b used=
+
+$ HAMi 配额指标 hami_resource_quota_used（gpumem），每 15 秒一次
+16:47:09 ["q-a=15000","q-b=15000"]
+16:47:24 ["q-a=15000","q-b=15000"]
+16:47:39 ["q-a=15000","q-b=15000"]
+16:47:55 ["q-a=15000","q-b=15000"]
+16:48:10 ["q-a=15000","q-b=15000"]
+
+$ q-a/a2（6000）用 --dry-run=server 提交，只走准入
+Error from server (Forbidden): error when creating "STDIN": admission webhook "vgpu.hami.io" denied the request: exceeding resource quota for device NVIDIA
+rc=1
+
+$ q-b/b2（4000）用 --dry-run=server 提交
+pod/b2 created (server dry run)
+rc=0
+cleaned
+/home/Zecy/gputenant-quota/results/tc10-quota-source-20261111-164648
