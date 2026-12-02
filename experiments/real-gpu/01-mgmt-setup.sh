@@ -33,8 +33,27 @@ export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
 wait_until 120 "k3s 管理节点 Ready" bash -c 'kubectl get nodes --no-headers | grep -q " Ready "' || die "k3s 节点未就绪"
 kubectl get nodes -o wide
 
-log "安装 helm 和 jq 到 .tools/bin"
-"$ROOT/scripts/00-tools.sh"
+log "安装 helm 和 jq 到 .tools/bin（不依赖 docker/kind）"
+mkdir -p "$CACHE_DIR"
+for c in kubectl curl sha256sum tar; do
+  command -v "$c" >/dev/null || die "缺少 $c"
+done
+if [[ ! -x "$TOOLS_BIN/helm" ]]; then
+  f="helm-$HELM_VERSION-linux-amd64.tar.gz"
+  curl -fsSL "https://get.helm.sh/$f" -o "$CACHE_DIR/$f"
+  want=$(curl -fsSL "https://get.helm.sh/$f.sha256sum" | cut -d' ' -f1)
+  echo "$want  $CACHE_DIR/$f" | sha256sum -c -
+  tar -xzf "$CACHE_DIR/$f" -C "$CACHE_DIR" linux-amd64/helm
+  install -m 0755 "$CACHE_DIR/linux-amd64/helm" "$TOOLS_BIN/helm"
+fi
+if [[ ! -x "$TOOLS_BIN/jq" ]]; then
+  base="https://github.com/jqlang/jq/releases/download/jq-$JQ_VERSION"
+  curl -fsSL "$base/jq-linux-amd64" -o "$CACHE_DIR/jq-linux-amd64"
+  want=$(curl -fsSL "$base/sha256sum.txt" | awk '$2 == "jq-linux-amd64" {print $1}')
+  [[ -n "$want" ]] || die "sha256sum.txt 里没有 jq-linux-amd64"
+  echo "$want  $CACHE_DIR/jq-linux-amd64" | sha256sum -c -
+  install -m 0755 "$CACHE_DIR/jq-linux-amd64" "$TOOLS_BIN/jq"
+fi
 
 log "部署 cert-manager $CERT_MANAGER_VERSION"
 kubectl apply -f "https://github.com/cert-manager/cert-manager/releases/download/$CERT_MANAGER_VERSION/cert-manager.yaml"
@@ -97,7 +116,7 @@ wait_until 60 "secret $TENANT-admin-kubeconfig 就绪" \
 kubectl -n tenants get secret "$TENANT-admin-kubeconfig" -o jsonpath='{.data.admin\.conf}' | base64 -d > "$OUT_KUBECONFIG"
 chmod 600 "$OUT_KUBECONFIG"
 if [[ -n "${SUDO_USER:-}" ]]; then
-  chown -R "$SUDO_USER:$SUDO_USER" "$ROOT/kubeconfigs/$TENANT" "$ROOT/.tools"
+  chown -R "$SUDO_USER:$SUDO_USER" "$ROOT/kubeconfigs/$TENANT" "$ROOT/.tools" "$CACHE_DIR"
 fi
 
 log "验证租户 apiserver 可达（$MGMT_IP:$API_NODEPORT）"
