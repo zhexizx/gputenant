@@ -1,0 +1,2 @@
+66a67
+>   [[ $ns == "$NS_A" ]] && { echo "MUTATION: 不给 $ns 建 ResourceQuota"; continue; }

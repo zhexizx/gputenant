@@ -1,0 +1,10 @@
+16:40:31 ready=0/2
+16:40:52 ready=1/2
+16:41:11 ready=1/2
+16:41:31 ready=2/2
+steps:  14/14 done
+alerts: none firing
+steps:  14/14 done
+alerts: none firing
+
+[exited with code 0]
