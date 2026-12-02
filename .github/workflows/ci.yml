@@ -36,4 +36,4 @@ jobs:
       - name: shellcheck
         run: |
           docker run --rm -v "$PWD:/mnt" -w /mnt koalaman/shellcheck:v0.10.0 \
-            -S warning scripts/*.sh tests/*.sh experiments/*.sh
+            -S warning scripts/*.sh tests/*.sh experiments/*.sh experiments/real-gpu/*.sh
