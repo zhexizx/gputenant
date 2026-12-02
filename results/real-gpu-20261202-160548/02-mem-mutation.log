@@ -1,0 +1,4 @@
+=== nvidia-smi ===
+Tesla T4, 15360 MiB
+TORCH_TOTAL_MIB=14911.7
+ALLOC_5000_OK

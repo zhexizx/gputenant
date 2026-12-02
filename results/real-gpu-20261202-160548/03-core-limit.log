@@ -1,0 +1,4 @@
+pod/real-core-100 created
+CORES=100 ELAPSED_SEC=6.470 TFLOPS=3.98
+pod/real-core-30 created
+CORES=30 ELAPSED_SEC=10.360 TFLOPS=2.49

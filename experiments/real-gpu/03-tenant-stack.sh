@@ -6,11 +6,13 @@
 #   ./experiments/real-gpu/03-tenant-stack.sh [MGMT_PRIVATE_IP]
 # 可选环境变量:
 #   TENANT=tenant-gpu
-#   HAMI_IMAGE_REPO=ghcr.io/zhexizx/hami    # 若 GHCR 包未公开，可改用 docker login 或 projecthami/hami
+#   HAMI_IMAGE_REGISTRY=ghcr.io             # 必须拆出 registry，避免 chart 拼成 docker.io/ghcr.io/...
+#   HAMI_IMAGE_REPO=zhexizx/hami
 #   HAMI_IMAGE_TAG=2b8f4e29c48b             # 与 HAMI_COMMIT 前 12 位一致
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# shellcheck source=../../scripts/lib.sh
 source "$ROOT/scripts/lib.sh"
 
 TENANT="${TENANT:-tenant-gpu}"
@@ -18,7 +20,8 @@ MGMT_IP="${1:-$(ip -4 route get 1.1.1.1 | awk '{for (i=1; i<=NF; i++) if ($i=="s
 TENANT_KC="$ROOT/kubeconfigs/$TENANT/kubeconfig"
 [[ -f "$TENANT_KC" ]] || die "找不到租户 kubeconfig: $TENANT_KC，请先运行 01-mgmt-setup.sh"
 
-HAMI_IMAGE_REPO="${HAMI_IMAGE_REPO:-ghcr.io/zhexizx/hami}"
+HAMI_IMAGE_REGISTRY="${HAMI_IMAGE_REGISTRY:-ghcr.io}"
+HAMI_IMAGE_REPO="${HAMI_IMAGE_REPO:-zhexizx/hami}"
 HAMI_IMAGE_TAG="${HAMI_IMAGE_TAG:-${HAMI_COMMIT:0:12}}"
 
 tk_gpu() { kubectl --kubeconfig "$TENANT_KC" "$@"; }
@@ -56,13 +59,18 @@ fi
 git -C "$SRC_DIR/HAMi" fetch --quiet origin "$HAMI_COMMIT"
 git -C "$SRC_DIR/HAMi" checkout --quiet --detach "$HAMI_COMMIT"
 
-log "部署 HAMi（真 GPU，镜像 $HAMI_IMAGE_REPO:$HAMI_IMAGE_TAG，不覆盖 nvidiaDriverRoot）"
+log "部署 HAMi（真 GPU，镜像 $HAMI_IMAGE_REGISTRY/$HAMI_IMAGE_REPO:$HAMI_IMAGE_TAG，不覆盖 nvidiaDriverRoot）"
+# 显式分别设置各组件 *.image.registry 与 *.image.repository，
+# 不用 global.imageRegistry，以免覆盖 scheduler.kubeScheduler 的 registry.k8s.io。
 helm upgrade --install hami "$SRC_DIR/HAMi/charts/hami" \
   -n kube-system --kubeconfig "$TENANT_KC" \
+  --set "devicePlugin.image.registry=$HAMI_IMAGE_REGISTRY" \
   --set "devicePlugin.image.repository=$HAMI_IMAGE_REPO" \
   --set "devicePlugin.image.tag=$HAMI_IMAGE_TAG" \
+  --set "scheduler.extender.image.registry=$HAMI_IMAGE_REGISTRY" \
   --set "scheduler.extender.image.repository=$HAMI_IMAGE_REPO" \
   --set "scheduler.extender.image.tag=$HAMI_IMAGE_TAG" \
+  --set "devicePlugin.monitor.image.registry=$HAMI_IMAGE_REGISTRY" \
   --set "devicePlugin.monitor.image.repository=$HAMI_IMAGE_REPO" \
   --set "devicePlugin.monitor.image.tag=$HAMI_IMAGE_TAG" \
   --set "scheduler.kubeScheduler.image.tag=$K8S_VERSION"

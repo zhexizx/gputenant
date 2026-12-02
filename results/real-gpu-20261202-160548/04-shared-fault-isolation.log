@@ -1,0 +1,18 @@
+uuid_b=GPU-e34ca4e0-16f2-2b7b-2ed3-fe9cfcad603d uuid_a=GPU-e34ca4e0-16f2-2b7b-2ed3-fe9cfcad603d
+phase_att=Failed phase_steady=Succeeded restarts_b=0
+=== oom-attacker logs ===
+TRYING_6000_MIB
+[HAMI-core ERROR (pid:1 thread=140057192445760 allocator.c:60)]: Device 0 OOM 6398410752 / 4294967296
+[HAMI-core ERROR (pid:1 thread=140057192445760 allocator.c:60)]: Device 0 OOM 6398410752 / 4294967296
+Traceback (most recent call last):
+  File "<string>", line 3, in <module>
+torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 5.86 GiB. GPU 0 has a total capacity of 4.00 GiB of which 3.90 GiB is free. Process 75429 has 182.00 MiB memory in use. Process 75743 has 102.00 MiB memory in use. Of the allocated memory 0 bytes is allocated by PyTorch, and 0 bytes is reserved by PyTorch but unallocated. If reserved but unallocated memory is large try setting PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True to avoid fragmentation.  See documentation for Memory Management  (https://pytorch.org/docs/stable/notes/cuda.html#environment-variables)
+=== steady logs ===
+ITER=0 SUM=56.23
+ITER=5 SUM=56.23
+ITER=10 SUM=56.23
+ITER=15 SUM=56.23
+ITER=20 SUM=56.23
+STEADY_OK
+=== over-quota apply (rc=1) ===
+Error from server (Forbidden): error when creating "STDIN": admission webhook "vgpu.hami.io" denied the request: exceeding resource quota for device NVIDIA

@@ -10,6 +10,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# shellcheck source=../../scripts/lib.sh
 source "$ROOT/scripts/lib.sh"
 
 TENANT="${TENANT:-tenant-gpu}"
@@ -47,13 +48,24 @@ cleanup() {
 trap cleanup EXIT
 
 wait_pod_phase() {
-  local ns="$1" name="$2" timeout="$3" deadline phase
+  local ns="$1" name="$2" timeout="$3" start deadline elapsed phase reason event last_print=0
+  start=$SECONDS
   deadline=$((SECONDS + timeout))
   while ((SECONDS < deadline)); do
     phase=$(tk_gpu -n "$ns" get pod "$name" -o jsonpath='{.status.phase}' 2>/dev/null || true)
     if [[ "$phase" == "Succeeded" || "$phase" == "Failed" ]]; then
       echo "$phase"
       return 0
+    fi
+    elapsed=$((SECONDS - start))
+    if ((elapsed - last_print >= 6)); then
+      reason=$(tk_gpu -n "$ns" get pod "$name" -o jsonpath='{.status.containerStatuses[0].state.waiting.reason}' 2>/dev/null || true)
+      event=$(tk_gpu -n "$ns" get events --field-selector "involvedObject.name=$name" --sort-by=.lastTimestamp \
+        -o json 2>/dev/null | jq -r '.items[-1].message // "" | gsub("[\r\n]+"; " ")' 2>/dev/null || true)
+      printf '  [%3ds/%ss] %s/%s phase=%s%s%s\n' \
+        "$elapsed" "$timeout" "$ns" "$name" "${phase:-Pending}" \
+        "${reason:+ reason=$reason}" "${event:+ ($event)}" >&2
+      last_print=$elapsed
     fi
     sleep 3
   done
@@ -207,20 +219,28 @@ spec:
   containers:
     - name: cuda
       image: $CUDA_IMAGE
+      # 显式开启 force 硬限流：HAMi 默认 default 策略在空闲单卡独占时允许弹性吃满算力。
+      env:
+        - name: GPU_CORE_UTILIZATION_POLICY
+          value: "force"
       command: ["python3", "-c"]
       args:
         - |
           import time, torch
-          n = 4096
+          n = 2048
           a = torch.randn(n, n, device="cuda")
           b = torch.randn(n, n, device="cuda")
-          for _ in range(10):
+          # 先做 6 秒带 synchronize 的热身，让 HAMi-core 令牌桶限流器收敛。
+          warm_end = time.perf_counter() + 6.0
+          while time.perf_counter() < warm_end:
               _ = a @ b
-          torch.cuda.synchronize()
+              torch.cuda.synchronize()
           t0 = time.perf_counter()
-          iters = 80
-          for _ in range(iters):
+          iters = 1500
+          for i in range(iters):
               _ = a @ b
+              if (i + 1) % 5 == 0:
+                  torch.cuda.synchronize()
           torch.cuda.synchronize()
           dt = time.perf_counter() - t0
           tflops = (2 * (n**3) * iters) / dt / 1e12
@@ -238,14 +258,12 @@ EOF
 
 log "实验 3：算力限流实测（gpucores=100 vs gpucores=30）"
 {
-  out100=$(run_gemm_pod real-core-100 100)
-  echo "$out100"
-  out30=$(run_gemm_pod real-core-30 30)
-  echo "$out30"
+  run_gemm_pod real-core-100 100
+  run_gemm_pod real-core-30 30
 } | tee "$OUT_DIR/03-core-limit.log"
 
-t100=$(grep -oE 'ELAPSED_SEC=[0-9.]+' "$OUT_DIR/03-core-limit.log" | head -1 | cut -d= -f2 || true)
-t30=$(grep -oE 'ELAPSED_SEC=[0-9.]+' "$OUT_DIR/03-core-limit.log" | tail -1 | cut -d= -f2 || true)
+t100=$(awk '/CORES=100 / {for (i=1; i<=NF; i++) if ($i ~ /^ELAPSED_SEC=/) {sub(/^ELAPSED_SEC=/, "", $i); print $i; exit}}' "$OUT_DIR/03-core-limit.log" || true)
+t30=$(awk '/CORES=30 / {for (i=1; i<=NF; i++) if ($i ~ /^ELAPSED_SEC=/) {sub(/^ELAPSED_SEC=/, "", $i); print $i; exit}}' "$OUT_DIR/03-core-limit.log" || true)
 if [[ -n "$t100" && -n "$t30" ]] && awk -v a="$t100" -v b="$t30" 'BEGIN { exit !(b > a * 1.5) }'; then
   ratio=$(awk -v a="$t100" -v b="$t30" 'BEGIN { printf "%.2f", b / a }')
   pass "实验 3：gpucores=30 耗时 ${t30}s vs gpucores=100 耗时 ${t100}s（${ratio}x 限流生效）"
@@ -419,18 +437,19 @@ fi
 # 实验 5：真 Kamaji 控制面 + 真 GPU 节点上的默认防护验证
 # ---------------------------------------------------------------------------
 log "实验 5：默认防护（ValidatingAdmissionPolicy + Prometheus 4 条告警 + Konnectivity 隧道代理）"
+set +e
+vap_out=$(tk_gpu create --dry-run=server -f "$GUARDRAILS_DIR/vap-gate-pod.yaml" 2>&1)
+vap_rc=$?
+set -e
+
+# 经 apiserver service proxy 访问节点内 Prometheus，同步验证 Konnectivity 隧道畅通
+prom_proxy="/api/v1/namespaces/monitoring/services/prometheus-server:80/proxy/api/v1"
+rules_json=$(tk_gpu get --raw "$prom_proxy/rules")
+alerts_json=$(tk_gpu get --raw "$prom_proxy/alerts")
+
 {
-  set +e
-  vap_out=$(tk_gpu create --dry-run=server -f "$GUARDRAILS_DIR/vap-gate-pod.yaml" 2>&1)
-  vap_rc=$?
-  set -e
   echo "=== VAP dry-run (rc=$vap_rc) ==="
   echo "$vap_out"
-
-  # 经 apiserver service proxy 访问节点内 Prometheus，同步验证 Konnectivity 隧道畅通
-  prom_proxy="/api/v1/namespaces/monitoring/services/prometheus-server:80/proxy/api/v1"
-  rules_json=$(tk_gpu get --raw "$prom_proxy/rules")
-  alerts_json=$(tk_gpu get --raw "$prom_proxy/alerts")
   echo "=== Loaded alert rules ==="
   jq -r '.data.groups[].rules[].name' <<<"$rules_json"
   echo "=== Firing alerts ==="

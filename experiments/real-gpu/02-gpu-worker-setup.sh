@@ -8,6 +8,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# shellcheck source=../../scripts/lib.sh
 source "$ROOT/scripts/lib.sh"
 
 TENANT_KC="${1:-}"
@@ -38,10 +39,16 @@ net.ipv4.ip_forward                 = 1
 EOF
 sysctl --system >/dev/null
 
-log "安装基础工具与 containerd"
+log "安装基础工具与检查 containerd"
 export DEBIAN_FRONTEND=noninteractive
+pkgs=(apt-transport-https ca-certificates curl gpg jq)
+if command -v containerd >/dev/null 2>&1; then
+  log "检测到宿主机已安装 containerd（$(containerd --version 2>/dev/null || echo existing)），跳过安装 containerd 避免与预装 docker-ce/containerd.io 冲突"
+else
+  pkgs+=(containerd)
+fi
 apt-get update -qq
-apt-get install -y -qq apt-transport-https ca-certificates curl gpg containerd jq
+apt-get install -y -qq "${pkgs[@]}"
 
 mkdir -p /etc/containerd
 containerd config default >/etc/containerd/config.toml
@@ -63,7 +70,7 @@ systemctl enable --now containerd
 systemctl restart containerd
 
 grep -q 'SystemdCgroup = true' /etc/containerd/config.toml || die "containerd 未启用 SystemdCgroup"
-grep -q 'default_runtime_name = "nvidia"' /etc/containerd/config.toml || die "containerd 默认 runtime 未设为 nvidia"
+grep -qE "default_runtime_name = ['\"]nvidia['\"]" /etc/containerd/config.toml || die "containerd 默认 runtime 未设为 nvidia"
 
 K8S_MINOR="${K8S_VERSION%.*}"   # e.g. v1.36.4 -> v1.36
 K8S_PKG_VER="${K8S_VERSION#v}-*"
@@ -81,6 +88,12 @@ systemctl enable kubelet
 if [[ -f /etc/kubernetes/kubelet.conf ]]; then
   log "检测到 /etc/kubernetes/kubelet.conf 已存在，跳过 kubeadm join"
 else
+  # Ubuntu 安装 kubelet 包后可能自动拉起并占用 10250；先停掉并确认无其他进程（如误装 k3s）占用。
+  systemctl stop kubelet >/dev/null 2>&1 || true
+  if ss -tlnp | grep -qE ':10250([[:space:]]|$)'; then
+    ss -tlnp | grep 10250 >&2 || true
+    die "10250 端口仍被其他进程占用（请检查是否误装了 k3s）"
+  fi
   log "使用 $TENANT_KC 生成 bootstrap token 并加入 Kamaji 租户控制面"
   join_cmd=$(kubeadm token create --print-join-command --kubeconfig "$TENANT_KC")
   # 不打印 join 命令，避免暴露 bootstrap token

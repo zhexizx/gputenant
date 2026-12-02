@@ -1,0 +1,9 @@
+=== nvidia-smi ===
+Tesla T4, 4096 MiB
+[HAMI-core Msg(7:139625945898432:multiprocess_memory_limit.c:855)]: Cleanup on exit for PID 7
+[HAMI-core Msg(7:139625945898432:multiprocess_memory_limit.c:891)]: Exit cleanup complete for PID 7
+[HAMI-core ERROR (pid:9 thread=140411159447360 allocator.c:60)]: Device 0 OOM 5349834752 / 4294967296
+[HAMI-core ERROR (pid:9 thread=140411159447360 allocator.c:60)]: Device 0 OOM 5349834752 / 4294967296
+TORCH_TOTAL_MIB=4096.0
+ALLOC_1500_OK
+OOM_5000_CAUGHT: CUDA out of memory. Tried to allocate 4.88 GiB. GPU 0 has a total capacity of 4.00 GiB of which 3.90 GiB is free. Process 72805 has 102.00 MiB memory in use. Of the allocated memory 0 bytes is allocated by PyTorch, and 0 bytes is reserved by PyTorch but unallocated. If reserved but unallocated memory is large try setting PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True to avoid fragmentation.  See documentation for Memory Management  (https://pytorch.org/docs/stable/notes/cuda.html#environment-variables)

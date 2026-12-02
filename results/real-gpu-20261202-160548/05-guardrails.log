@@ -1,0 +1,9 @@
+=== VAP dry-run (rc=1) ===
+The pods "vap-gate" is invalid: : ValidatingAdmissionPolicy 'require-hami-scheduler' with binding 'require-hami-scheduler' denied request: GPU Pod must use hami-scheduler
+=== Loaded alert rules ===
+KonnectivityAgentDisconnected
+ApiserverToNodePathDown
+HamiWebhookDown
+HamiWebhookFailOpen
+=== Firing alerts ===
+[]
